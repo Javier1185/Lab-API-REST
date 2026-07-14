@@ -5,36 +5,45 @@
 -- ============================================================
 
 -- Crear la base de datos si no existe
-CREATE DATABASE IF NOT EXISTS laboratorio_jwt CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE laboratorio_jwt;
+CREATE DATABASE IF NOT EXISTS api_lab;
+USE api_lab;
 
--- Tabla de productos (ya la tienes, se incluye por referencia)
-CREATE TABLE IF NOT EXISTS productos (
-    id       INT AUTO_INCREMENT PRIMARY KEY,
-    codigo   VARCHAR(20)     NOT NULL,
-    producto VARCHAR(100)    NOT NULL,
-    precio   DECIMAL(10,2)   NOT NULL,
-    cantidad INT             NOT NULL
-);
+SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+START TRANSACTION;
+SET time_zone = "+00:00";
 
--- Tabla de usuarios para autenticación JWT
--- IMPORTANTE: las contraseñas se guardan con bcrypt (password_hash)
-CREATE TABLE IF NOT EXISTS usuarios (
-    id         INT AUTO_INCREMENT PRIMARY KEY,
-    username   VARCHAR(50)  NOT NULL UNIQUE,
-    password   VARCHAR(255) NOT NULL,   -- hash bcrypt, NUNCA texto plano
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+CREATE TABLE `productos` (
+  `id` int(11) NOT NULL,
+  `codigo` varchar(20) NOT NULL,
+  `producto` varchar(100) NOT NULL,
+  `precio` decimal(10,2) NOT NULL,
+  `cantidad` int(11) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- ============================================================
--- Insertar usuario admin con contraseña hasheada
--- Contraseña en texto plano: admin123
--- El hash fue generado con: password_hash('admin123', PASSWORD_BCRYPT)
--- ============================================================
-INSERT INTO usuarios (username, password) VALUES (
-    'admin',
-    '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi'
-)
-ON DUPLICATE KEY UPDATE username = username;
--- Nota: el hash de arriba corresponde a 'password'.
--- Para usar 'admin123', ejecuta login.php?action=crear_admin desde el navegador.
+INSERT INTO `productos` (`id`, `codigo`, `producto`, `precio`, `cantidad`) VALUES
+(3, 'P005', 'Iphone', 1000.00, 15),
+(4, 'P005', 'teclado', 100.00, 10),
+(5, 'P008', 'tablet', 100.00, 10);
+
+CREATE TABLE `usuarios` (
+  `id` int(11) NOT NULL,
+  `username` varchar(50) NOT NULL,
+  `password` varchar(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `usuarios` (`id`, `username`, `password`) VALUES
+(1, 'admin', '$2y$10$ecIaQBUPjq29LIQ4GSNBDOMGG0SCmJM.xofx3MPbIEEOsQHmqB.bm');
+
+ALTER TABLE `productos`
+  ADD PRIMARY KEY (`id`);
+
+ALTER TABLE `usuarios`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `username` (`username`);
+
+ALTER TABLE `productos`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
+
+ALTER TABLE `usuarios`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+COMMIT;

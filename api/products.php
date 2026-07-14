@@ -1,49 +1,51 @@
 <?php
-// ============================================================
-// api/products.php — Actividad 4: CRUD Seguro de Productos
-// Este archivo NO valida el token directamente.
-// El token ya fue validado en index.php (Front Controller).
-// ============================================================
+// Este archivo es invocado desde index.php que ya validó el token JWT
 
-require_once __DIR__ . '/../db/connection.php';
+require_once __DIR__ . '/../config.php';
 
-header('Content-Type: application/json');
+// Conexión a la base de datos
+$conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
 
-$conn   = getConnection();
-$method = $_SERVER['REQUEST_METHOD'];
-$id     = isset($_GET['id']) ? (int)$_GET['id'] : null;
+if ($conn->connect_error) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Error de conexión: ' . $conn->connect_error]);
+    exit();
+}
 
-switch ($method) {
+$metodo = $_SERVER['REQUEST_METHOD'];
+$id     = isset($_GET['id']) && $_GET['id'] !== '' ? (int)$_GET['id'] : null;
 
-    // ----------------------------------------------------------
-    // GET — Listar todos los productos O uno por ID
-    // GET /index.php?resource=products
-    // GET /index.php?resource=products&id=3
-    // ----------------------------------------------------------
+// =====================================================
+// SWITCH por método HTTP
+// =====================================================
+switch ($metodo) {
+
+    // --------------------------------------------------
+    // GET - Consultar productos
+    // --------------------------------------------------
     case 'GET':
         if ($id) {
-            // Obtener un producto específico
+            // Obtener un producto por ID
             $stmt = $conn->prepare("SELECT * FROM productos WHERE id = ?");
-            $stmt->bind_param('i', $id);
+            $stmt->bind_param("i", $id);
             $stmt->execute();
-            $result = $stmt->get_result();
+            $resultado = $stmt->get_result();
 
-            if ($result->num_rows === 0) {
+            if ($resultado->num_rows === 0) {
                 http_response_code(404);
-                echo json_encode(['error' => "Producto con id=$id no encontrado."]);
-                break;
+                echo json_encode(['error' => 'Producto no encontrado']);
+            } else {
+                http_response_code(200);
+                echo json_encode($resultado->fetch_assoc());
             }
-
-            $producto = $result->fetch_assoc();
-            http_response_code(200);
-            echo json_encode($producto);
             $stmt->close();
         } else {
-            // Listar todos los productos
-            $result = $conn->query("SELECT * FROM productos ORDER BY id ASC");
+            // Obtener todos los productos
+            $resultado = $conn->query("SELECT * FROM productos ORDER BY id ASC");
             $productos = [];
-            while ($row = $result->fetch_assoc()) {
-                $productos[] = $row;
+
+            while ($fila = $resultado->fetch_assoc()) {
+                $productos[] = $fila;
             }
 
             http_response_code(200);
@@ -54,21 +56,16 @@ switch ($method) {
         }
         break;
 
-    // ----------------------------------------------------------
-    // POST — Crear un nuevo producto
-    // Body JSON: {"codigo":"A001","producto":"Mouse","precio":10.50,"cantidad":5}
-    // ----------------------------------------------------------
+    // --------------------------------------------------
+    // POST - Crear producto
+    // --------------------------------------------------
     case 'POST':
         $body = json_decode(file_get_contents('php://input'), true);
 
         // Validar campos requeridos
-        if (empty($body['codigo']) || empty($body['producto']) ||
-            !isset($body['precio'])  || !isset($body['cantidad'])) {
+        if (!isset($body['codigo'], $body['producto'], $body['precio'], $body['cantidad'])) {
             http_response_code(400);
-            echo json_encode([
-                'error'    => 'Campos requeridos: codigo, producto, precio, cantidad.',
-                'recibido' => $body
-            ]);
+            echo json_encode(['error' => 'Campos requeridos: codigo, producto, precio, cantidad']);
             break;
         }
 
@@ -77,138 +74,123 @@ switch ($method) {
         $precio   = (float)$body['precio'];
         $cantidad = (int)$body['cantidad'];
 
-        if ($precio <= 0 || $cantidad < 0) {
+        // Validaciones básicas
+        if ($precio < 0 || $cantidad < 0) {
             http_response_code(400);
-            echo json_encode(['error' => 'precio debe ser > 0 y cantidad >= 0.']);
+            echo json_encode(['error' => 'Precio y cantidad no pueden ser negativos']);
             break;
         }
 
         $stmt = $conn->prepare(
             "INSERT INTO productos (codigo, producto, precio, cantidad) VALUES (?, ?, ?, ?)"
         );
-        $stmt->bind_param('ssdi', $codigo, $producto, $precio, $cantidad);
+        $stmt->bind_param("ssdi", $codigo, $producto, $precio, $cantidad);
 
         if ($stmt->execute()) {
-            $nuevoId = $conn->insert_id;
-            http_response_code(201); // 201 Created
+            http_response_code(201);
             echo json_encode([
-                'mensaje'  => 'Producto creado correctamente.',
-                'id'       => $nuevoId,
-                'producto' => compact('codigo', 'producto', 'precio', 'cantidad')
+                'mensaje' => 'Producto creado exitosamente',
+                'id'      => $conn->insert_id
             ]);
         } else {
             http_response_code(500);
-            echo json_encode(['error' => 'Error al insertar el producto.']);
+            echo json_encode(['error' => 'Error al crear producto: ' . $stmt->error]);
         }
         $stmt->close();
         break;
 
-    // ----------------------------------------------------------
-    // PUT — Actualizar un producto existente
-    // PUT /index.php?resource=products&id=3
-    // Body JSON: {"codigo":"A001","producto":"Mouse Gamer","precio":25.00,"cantidad":10}
-    // ----------------------------------------------------------
+    // --------------------------------------------------
+    // PUT - Actualizar producto
+    // --------------------------------------------------
     case 'PUT':
         if (!$id) {
             http_response_code(400);
-            echo json_encode(['error' => 'Se requiere el parámetro id. Ej: ?resource=products&id=3']);
+            echo json_encode(['error' => 'Se requiere el ID del producto en la URL. Ej: /api/products/1']);
             break;
         }
 
         $body = json_decode(file_get_contents('php://input'), true);
 
-        if (empty($body['codigo']) || empty($body['producto']) ||
-            !isset($body['precio'])  || !isset($body['cantidad'])) {
+        if (!isset($body['codigo'], $body['producto'], $body['precio'], $body['cantidad'])) {
             http_response_code(400);
-            echo json_encode(['error' => 'Campos requeridos: codigo, producto, precio, cantidad.']);
+            echo json_encode(['error' => 'Campos requeridos: codigo, producto, precio, cantidad']);
             break;
         }
-
-        // Verificar que el producto existe
-        $check = $conn->prepare("SELECT id FROM productos WHERE id = ?");
-        $check->bind_param('i', $id);
-        $check->execute();
-        $check->store_result();
-
-        if ($check->num_rows === 0) {
-            http_response_code(404);
-            echo json_encode(['error' => "Producto con id=$id no encontrado."]);
-            $check->close();
-            break;
-        }
-        $check->close();
 
         $codigo   = trim($body['codigo']);
         $producto = trim($body['producto']);
         $precio   = (float)$body['precio'];
         $cantidad = (int)$body['cantidad'];
 
-        $stmt = $conn->prepare(
-            "UPDATE productos SET codigo=?, producto=?, precio=?, cantidad=? WHERE id=?"
-        );
-        $stmt->bind_param('ssdii', $codigo, $producto, $precio, $cantidad, $id);
-
-        if ($stmt->execute()) {
-            http_response_code(200);
-            echo json_encode([
-                'mensaje'  => "Producto id=$id actualizado correctamente.",
-                'producto' => compact('id', 'codigo', 'producto', 'precio', 'cantidad')
-            ]);
-        } else {
-            http_response_code(500);
-            echo json_encode(['error' => 'Error al actualizar el producto.']);
-        }
-        $stmt->close();
-        break;
-
-    // ----------------------------------------------------------
-    // DELETE — Eliminar un producto
-    // DELETE /index.php?resource=products&id=3
-    // ----------------------------------------------------------
-    case 'DELETE':
-        if (!$id) {
-            http_response_code(400);
-            echo json_encode(['error' => 'Se requiere el parámetro id. Ej: ?resource=products&id=3']);
-            break;
-        }
-
         // Verificar que el producto existe
-        $check = $conn->prepare("SELECT id, producto FROM productos WHERE id = ?");
-        $check->bind_param('i', $id);
+        $check = $conn->prepare("SELECT id FROM productos WHERE id = ?");
+        $check->bind_param("i", $id);
         $check->execute();
-        $result = $check->get_result();
-
-        if ($result->num_rows === 0) {
+        if ($check->get_result()->num_rows === 0) {
             http_response_code(404);
-            echo json_encode(['error' => "Producto con id=$id no encontrado."]);
+            echo json_encode(['error' => 'Producto no encontrado']);
             $check->close();
             break;
         }
-        $productoEliminado = $result->fetch_assoc();
         $check->close();
 
-        $stmt = $conn->prepare("DELETE FROM productos WHERE id = ?");
-        $stmt->bind_param('i', $id);
+        $stmt = $conn->prepare(
+            "UPDATE productos SET codigo = ?, producto = ?, precio = ?, cantidad = ? WHERE id = ?"
+        );
+        $stmt->bind_param("ssdii", $codigo, $producto, $precio, $cantidad, $id);
 
         if ($stmt->execute()) {
             http_response_code(200);
-            echo json_encode([
-                'mensaje'   => "Producto eliminado correctamente.",
-                'eliminado' => $productoEliminado
-            ]);
+            echo json_encode(['mensaje' => 'Producto actualizado correctamente']);
         } else {
             http_response_code(500);
-            echo json_encode(['error' => 'Error al eliminar el producto.']);
+            echo json_encode(['error' => 'Error al actualizar: ' . $stmt->error]);
         }
         $stmt->close();
         break;
 
-    // ----------------------------------------------------------
+    // --------------------------------------------------
+    // DELETE - Eliminar producto
+    // --------------------------------------------------
+    case 'DELETE':
+        if (!$id) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Se requiere el ID del producto en la URL. Ej: /api/products/1']);
+            break;
+        }
+
+        // Verificar que existe
+        $check = $conn->prepare("SELECT id FROM productos WHERE id = ?");
+        $check->bind_param("i", $id);
+        $check->execute();
+        if ($check->get_result()->num_rows === 0) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Producto no encontrado']);
+            $check->close();
+            break;
+        }
+        $check->close();
+
+        $stmt = $conn->prepare("DELETE FROM productos WHERE id = ?");
+        $stmt->bind_param("i", $id);
+
+        if ($stmt->execute()) {
+            http_response_code(200);
+            echo json_encode(['mensaje' => 'Producto eliminado correctamente']);
+        } else {
+            http_response_code(500);
+            echo json_encode(['error' => 'Error al eliminar: ' . $stmt->error]);
+        }
+        $stmt->close();
+        break;
+
+    // --------------------------------------------------
     // Método no permitido
-    // ----------------------------------------------------------
+    // --------------------------------------------------
     default:
         http_response_code(405);
-        echo json_encode(['error' => 'Método HTTP no permitido.']);
+        echo json_encode(['error' => 'Método HTTP no permitido']);
+        break;
 }
 
 $conn->close();
